@@ -140,11 +140,16 @@ engine 的接口保持原样，路径不变（`/api/accounts`、`/api/xhs/...`�
 |---|---|
 | `POST /api/local/ingest` | 插件数据入库 |
 | `GET /api/local/stats` | 插件数据量、最近采集 |
+| `GET /api/local/insights` | 关键词对比、结构对比、涨速榜（已实现） |
 | `GET /api/local/advice` | 基于指标和 persona 的选题建议 |
 | `POST /api/local/export` | 生成 PDF / 分享图 |
 
+`GET /api/local/insights` 的参数：`days`（0 = 不限）、`keyword`。返回 `overall / keywords / structure / top_notes`，全部是确定性统计。
+
 ## 已知风险
 
+- **只推自己的仓库**：`origin` = `Ymm2358/Spider_XHS`，`upstream` = `cv-cat/Spider_XHS` 只留 fetch（push 地址已设成 `no_push`）。所有提交只进 origin，不要向上游提 PR，也不要 `git push upstream`。
+- **不要 `git pull upstream`**：本地改动很多（`server/`、`web/`、`xhsops/`、`extension/` 都是自己的），直接拉上游会大面积冲突。上游更新按需挑：先 `git fetch upstream`，只看 `vendor/spider_xhs` 相关提交，用 `scripts/sync_upstream.ps1` 整层替换并重放补丁，不 merge。
 - **它的签名层已过期**：必须用 `vendor/spider_xhs`，不要用仓库自带的 `apis/`。
 - **vendor 有本地补丁**：`patches/0001-qr-login-code-status.patch` 修二维码登录确认后卡住。同步上游时脚本会自动重放；补丁打不上说明上游改了同一段，要人工核对。
 - **它没有 LICENSE 文件**，README 写 MIT 但仓库里没有。自己用没问题，不要分发。
@@ -160,14 +165,46 @@ engine 的接口保持原样，路径不变（`/api/accounts`、`/api/xhs/...`�
 - **P1 去认证**：本地固定用户，接口不需要 token
 - **P3 前端外壳**：`web/` 七个路由，构建产物由后端托管
 - **账号页**：列表、Cookie 导入、扫码（PC）、检查状态、删除；已绑定采集号「不吃月饼饼」（id=1，active）
+- **P4 页面（2026-11-12）**：概览、采集、内容库、写稿四页已接真实接口，发布页保持关闭状态
+- **真实采集验证**：账号 1 跑 `摄影日常` 第 1 页，拉到 20 条、入库 20 条，任务记录 completed
 - `xhsops` 数据层：采集、指标、日报、PDF/PNG、扫码登录、插件接收服务
 - `vendor/spider_xhs`：上游 2026-10-22 版，`curl_cffi` 升到 0.17 以支持创作者指纹
 
+### 前端已接的接口
+
+| 页面 | 接口 | 说明 |
+|---|---|---|
+| 概览 | `GET /api/xhs/analytics/overview`、`GET /api/tasks`、`GET /api/accounts` | 数字直接来自后端 |
+| 采集 | `POST /api/xhs/crawl/search-notes` / `note-urls` / `user-notes`、`GET /api/tasks` | 同步请求，10–40 秒 |
+| 内容库 | `GET /api/notes`（q、tag_id、sort、分页）、`GET /api/notes/{id}`、`DELETE /api/notes/{id}`、`POST /api/drafts` | 指标读 notes 的列，老数据回落 `raw_json` |
+| 分析 | `GET /api/local/insights` | 关键词对比、结构对比、涨速榜 |
+| 写稿 | `GET/POST/PATCH/DELETE /api/drafts` | 列表 + 编辑区 |
+| 账号 | `GET /api/accounts`、`POST /api/accounts/{id}/check`、`POST /api/accounts/import-cookie`、扫码会话 | 已可用 |
+
+**指标口径**（`server/engine/services/note_metrics.py`，前端 `web/src/lib/notes.ts` 只负责展示）：
+
+- 加权互动 = 赞×1 + 藏×3 + 评×4 + 转×2
+- 涨速 = 加权互动 ÷ 发布小时数，不足 6 小时按 6 小时算
+- 藏赞比 = 收藏 ÷ 点赞（可能 > 100%，教程类常见），评赞比同理
+- 发布时间的来源是搜索结果的 `corner_tag_info`（"昨天 17:52" / "5天前" / "10-26"），不是笔记详情接口
+
 未完成 / 暂停：
 
-- **P2 单库合并**：字段映射已定，历史数据从 `data/raw` 重放
-- **P4 其余页面**：采集、内容库、写稿、发布、概览
+- **P2 历史重放**：字段扩展和投影已完成（迁移 `b7d41c2f9a30`），`data/raw` 的 1675 条还没重放
+- **作者粉丝数**：新库全是 NULL，旧库也只有 206/1675，`get_user_info` 受风控只能低频补
+- **P4 剩余**：插件数据入口、设置页（模型配置）
 - **发布账号**：暂停，入口已关闭，等小号验证
+
+## 怎么判断「流量好」
+
+累计赞数不能直接比：老笔记天然高。现在用的是三层：
+
+1. **涨速**（加权互动 ÷ 发布小时）看跑得快不快，同关键词内才有可比性；
+2. **藏赞比 / 评赞比**区分内容类型：藏赞比高 = 教程/工具型，评赞比高 = 话题型；
+3. **前 20% vs 其余的结构对比**（标题字数、图片数、视频占比、标签）找出可复制的形式。
+
+还缺两块：**作者粉丝数**（判断「小号爆款」，大号发什么都高，学不了）和**重复快照**（看还在涨还是停了）。快照表已经建好，每次采集都会写一条，密度靠多跑几次攒。
+
 
 ## 当前账号
 
@@ -179,10 +216,12 @@ engine 的接口保持原样，路径不变（`/api/accounts`、`/api/xhs/...`�
 
 ## 下一步（新 session 从这里开始）
 
-1. 用账号 1 跑一次真实采集：`POST /api/xhs/crawl/search-notes`，确认能入库
-2. 做「内容库」页：接 `GET /api/notes`，卡片/列表
-3. 做「采集」页：关键词输入、任务进度、结果入库
-4. 最后再做 P2 单库合并（现在两个库并存，engine 用 `data/engine.db`，xhsops 用 `data/xhs.db`）
+1. **P2 历史重放**：`data/raw` → engine 库，走投影服务，校验行数 ≥ 1675、抽 20 条对比互动数。
+2. **补粉丝数**：低频调 `get_user_info`，每天 50–100 个，攒够才能算「小号爆款」。
+3. **模仿模板**：从分析页的高分稿提取标题句式、图片数、正文骨架、标签组合，一键存成草稿（agent 接入后直接改写）。
+4. **P5 打包**：`start.bat` 一键起，可选 pywebview。
+
+现在两个库还并存（engine 用 `data/engine.db`，xhsops 用 `data/xhs.db`），重放完再归档旧库。
 
 ## 启动方式
 

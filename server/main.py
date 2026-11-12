@@ -15,8 +15,10 @@ from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from server.engine.main import create_app  # noqa: E402
+from server.local.insights import router as insights_router  # noqa: E402
 
 app: FastAPI = create_app()
+app.include_router(insights_router, prefix="/api")
 
 # 前端构建产物存在时由后端托管，一个端口就能用。
 _dist = ROOT / "web" / "dist"

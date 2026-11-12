@@ -1,31 +1,31 @@
 import Empty from "../components/Empty";
 import Page from "../components/Page";
 
-const COLUMNS = ["草稿", "账号", "状态", "时间"];
-
 export default function Publish() {
   return (
     <Page
       title="发布"
-      description="选草稿、选账号、确认内容，再提交到创作者平台。支持立即发布和定时。"
+      description="发布入口暂时关着：创作者二维码会授权到千帆，Cookie 导入缺 CAS/DS，设备指纹也对不上。现在发布走手工。"
       actions={
         <button
           type="button"
-          className="rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-white opacity-60"
+          className="rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-white opacity-50"
           disabled
         >
           新建发布
         </button>
       }
     >
+      <div className="rounded-xl border border-line bg-panel px-4 py-3 text-[11px] leading-5 text-muted">
+        草稿可以在「写稿」页整理好，发布时复制过去。等有可折腾的小号，再改成手机号验证码登录把这条链接上。
+      </div>
+
       <div className="overflow-hidden rounded-xl border border-line bg-panel">
-        <div className="grid grid-cols-[2fr_1fr_1fr_1fr] gap-2 border-b border-line px-4 py-2.5 text-[11px] text-muted">
-          {COLUMNS.map((column) => (
-            <span key={column}>{column}</span>
-          ))}
-        </div>
         <div className="px-4 py-10">
-          <Empty title="没有发布任务" description="P4 接上 /api/publish/jobs 之后，这里会显示队列、状态和失败原因。" />
+          <Empty
+            title="发布队列未启用"
+            description="/api/publish/jobs 已经在后端，等创作者账号登录跑通，这里再打开。"
+          />
         </div>
       </div>
     </Page>

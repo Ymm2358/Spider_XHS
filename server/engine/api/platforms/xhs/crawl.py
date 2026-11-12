@@ -20,7 +20,8 @@ from server.engine.api.platforms.xhs.pc import (
 from server.engine.api.tasks import serialize_task
 from server.engine.core.database import get_db
 from server.engine.core.deps import get_current_user
-from server.engine.models import Note, NoteAsset, PlatformAccount, Task, User
+from server.engine.models import Note, NoteAsset, PlatformAccount, Tag, Task, User, note_tags
+from server.engine.services.note_metrics import apply_projection, snapshot_of
 
 router = APIRouter(prefix="/xhs/crawl", tags=["xhs-crawl"])
 
@@ -146,10 +147,33 @@ def _video_url(normalized: dict[str, Any]) -> str:
     return str(normalized.get("video_url") or normalized.get("video_addr") or "")
 
 
+def _sync_tags(db: Session, note: Note, tag_names: list[Any], user_id: int) -> None:
+    """只补不删：重复采集不该把手工打的标签冲掉。"""
+    names = [str(name).strip() for name in tag_names if str(name).strip()][:20]
+    if not names:
+        return
+    existing = {
+        tag.name
+        for tag in db.scalars(
+            select(Tag).join(note_tags, Tag.id == note_tags.c.tag_id).where(note_tags.c.note_id == note.id)
+        ).all()
+    }
+    for name in dict.fromkeys(names):
+        if name in existing:
+            continue
+        tag = db.scalars(select(Tag).where(Tag.user_id == user_id, Tag.name == name)).first()
+        if tag is None:
+            tag = Tag(user_id=user_id, name=name)
+            db.add(tag)
+            db.flush()
+        db.execute(note_tags.insert().values(note_id=note.id, tag_id=tag.id))
+
+
 def _save_normalized_notes(
     db: Session,
     account: PlatformAccount,
     normalized_items: list[dict[str, Any]],
+    keyword: str = "",
 ) -> list[Note]:
     saved: list[Note] = []
     for normalized in normalized_items:
@@ -162,10 +186,9 @@ def _save_normalized_notes(
         if note is None:
             note = Note(user_id=account.user_id, platform_account_id=account.id, platform=account.platform, note_id=note_id)
             db.add(note)
-        note.title = str(normalized.get("title") or "")
-        note.content = str(normalized.get("content") or "")
-        note.author_name = str(normalized.get("author_name") or "")
+        note.platform_account_id = account.id
         note.raw_json = _raw_with_metrics(normalized)
+        apply_projection(note, normalized, keyword=keyword)
         db.flush()
         db.execute(delete(NoteAsset).where(NoteAsset.note_id == note.id))
         for url in _image_urls(normalized):
@@ -175,6 +198,8 @@ def _save_normalized_notes(
         if video_url:
             local_name = _download_asset(video_url, account.user_id, "video")
             db.add(NoteAsset(note_id=note.id, asset_type="video", url=video_url, local_path=local_name or ""))
+        db.add(snapshot_of(note))
+        _sync_tags(db, note, normalized.get("tags") or [], account.user_id)
         saved.append(note)
 
     db.commit()
@@ -244,7 +269,11 @@ def crawl_search_notes(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=message or "XHS search crawl failed")
 
     normalized_items = [_normalize_search_item(item) for item in _data_items(raw_payload)]
-    saved_notes = _save_normalized_notes(db, account, normalized_items) if payload.save_to_library else []
+    saved_notes = (
+        _save_normalized_notes(db, account, normalized_items, keyword=payload.keyword)
+        if payload.save_to_library
+        else []
+    )
     task = _complete_task(
         db,
         task,

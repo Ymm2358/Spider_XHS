@@ -24,6 +24,7 @@ from server.engine.core.time import shanghai_now
 from server.engine.core.security import decrypt_text
 from server.engine.models import AccountCookieVersion, AiDraft, Note, NoteAsset, NoteComment, PlatformAccount, Tag, User, note_tags
 from server.engine.schemas.common import paginated
+from server.engine.services.note_metrics import age_hours, apply_projection, engagement, parse_count, rate, snapshot_of, velocity
 
 router = APIRouter(prefix="/notes", tags=["notes"])
 
@@ -98,6 +99,15 @@ def _serialize_note(db: Session, note: Note) -> dict:
     asset_urls = [_asset_display_url(asset) for asset in assets if asset.url or asset.local_path]
     raw = note.raw_json if isinstance(note.raw_json, dict) else {}
     raw_cover = raw.get("cover_url") if isinstance(raw.get("cover_url"), str) else ""
+
+    # 老数据（P2 之前入库的）列里是 0，回落到 raw_json 顶层的拍平值
+    liked = note.liked or parse_count(raw.get("likes"))
+    collected = note.collected or parse_count(raw.get("collects"))
+    comment = note.comment or parse_count(raw.get("comments"))
+    share = note.share or parse_count(raw.get("shares"))
+    eng = engagement(liked, collected, comment, share)
+    hours = age_hours(note.publish_ts)
+
     return {
         "id": note.id,
         "platform": note.platform,
@@ -105,13 +115,31 @@ def _serialize_note(db: Session, note: Note) -> dict:
         "note_id": note.note_id,
         "title": note.title,
         "content": note.content,
+        "author_id": note.author_id,
         "author_name": note.author_name,
+        "author_fans": note.author_fans,
+        "liked": liked,
+        "collected": collected,
+        "comment": comment,
+        "share": share,
+        "publish_ts": note.publish_ts,
+        "publish_text": note.publish_text,
+        "note_type": note.note_type,
+        "image_count": note.image_count,
+        "url": note.url or str(raw.get("note_url") or ""),
+        "keyword": note.keyword,
+        "engagement": round(eng, 1),
+        "age_hours": round(hours, 1) if hours is not None else None,
+        "velocity": round(velocity(eng, hours), 2),
+        "collect_rate": rate(collected, liked),
+        "comment_rate": rate(comment, liked),
         "raw_json": note.raw_json,
         "asset_urls": asset_urls,
         "cover_url": _asset_display_url(image_assets[0]) if image_assets else raw_cover,
         "video_url": _asset_display_url(video_assets[0]) if video_assets else "",
         "video_addr": _asset_display_url(video_assets[0]) if video_assets else "",
         "created_at": note.created_at.isoformat(),
+        "last_seen": note.last_seen.isoformat() if note.last_seen else None,
     }
 
 
@@ -228,9 +256,11 @@ def get_note_ids(
 def get_notes(
     platform: Optional[str] = None,
     q: Optional[str] = None,
+    keyword: Optional[str] = None,
     tag_id: Optional[int] = None,
     has_assets: Optional[bool] = None,
     has_comments: Optional[bool] = None,
+    sort: str = Query("latest", pattern="^(latest|engagement|velocity|collect_rate|comment_rate)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -242,6 +272,8 @@ def get_notes(
     )
     if platform:
         statement = statement.where(Note.platform == platform)
+    if keyword:
+        statement = statement.where(Note.keyword == keyword)
     if q:
         keyword = f"%{q.strip()}%"
         statement = statement.where(
@@ -266,7 +298,10 @@ def get_notes(
     elif has_comments is False:
         statement = statement.where(Note.id.not_in(select(NoteComment.note_id)))
     notes = db.scalars(statement.order_by(Note.created_at.desc())).all()
-    return paginated([_serialize_note_with_tags(db, note) for note in notes], page, page_size)
+    items = [_serialize_note_with_tags(db, note) for note in notes]
+    if sort != "latest":
+        items.sort(key=lambda item: item.get(sort) or 0, reverse=True)
+    return paginated(items, page, page_size)
 
 
 @router.post("/batch-create-drafts")
@@ -454,14 +489,30 @@ def batch_save_notes(
             )
             db.add(existing)
 
-        existing.title = note_payload.title
-        existing.content = note_payload.content
-        existing.author_name = note_payload.author_name
         merged_raw = dict(note_payload.raw) if note_payload.raw else {}
         if note_payload.note_url:
             merged_raw["note_url"] = note_payload.note_url
         existing.raw_json = merged_raw
+        apply_projection(
+            existing,
+            {
+                "title": note_payload.title,
+                "content": note_payload.content,
+                "author_id": merged_raw.get("author_id") or "",
+                "author_name": note_payload.author_name,
+                "note_url": note_payload.note_url,
+                "cover_url": note_payload.cover_url,
+                "image_urls": note_payload.image_urls,
+                "likes": merged_raw.get("likes"),
+                "collects": merged_raw.get("collects"),
+                "comments": merged_raw.get("comments"),
+                "shares": merged_raw.get("shares"),
+                "type": merged_raw.get("note_type") or merged_raw.get("type") or "",
+                "publish_text": merged_raw.get("publish_text") or "",
+            },
+        )
         db.flush()
+        db.add(snapshot_of(existing))
         db.execute(delete(NoteAsset).where(NoteAsset.note_id == existing.id))
         image_candidates = [*note_payload.image_urls] or ([note_payload.cover_url] if note_payload.cover_url else [])
         unique_image_urls = [url for index, url in enumerate(image_candidates) if url and url not in image_candidates[:index]]

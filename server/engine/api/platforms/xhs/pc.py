@@ -15,6 +15,7 @@ from server.engine.core.deps import get_current_user
 from server.engine.core.security import decrypt_text
 from server.engine.models import AccountCookieVersion, PlatformAccount, User
 from server.engine.services.mock_data import sample_notes
+from server.engine.services.note_metrics import corner_publish_text
 
 router = APIRouter(prefix="/xhs/pc", tags=["xhs-pc"])
 
@@ -223,6 +224,7 @@ def _normalize_search_item(item: dict[str, Any]) -> dict[str, Any]:
     interact = card.get("interact_info") or card.get("interaction") or {}
     note_id = card.get("note_id") or card.get("id") or item.get("id") or ""
     timestamp = card.get("time") or card.get("create_time") or item.get("time") or item.get("create_time") or 0
+    image_urls = _all_urls(card.get("image_list") or card.get("images") or card.get("cover"))
     return {
         "note_id": note_id,
         "note_url": _note_url(str(note_id), item, card),
@@ -232,12 +234,15 @@ def _normalize_search_item(item: dict[str, Any]) -> dict[str, Any]:
         "author_name": author.get("nickname") or author.get("name") or "",
         "author_avatar": author.get("avatar") or author.get("avatar_url") or "",
         "cover_url": _first_url(card.get("cover") or card.get("image_list") or card.get("images")),
-        "image_urls": _all_urls(card.get("image_list") or card.get("images") or card.get("cover")),
+        "image_urls": image_urls,
+        "image_count": len([url for url in image_urls if url]),
         "likes": _metric(interact.get("liked_count") or interact.get("likes")),
         "collects": _metric(interact.get("collected_count") or interact.get("collects")),
         "comments": _metric(interact.get("comment_count") or interact.get("comments")),
         "shares": _metric(interact.get("share_count") or interact.get("shares")),
         "type": card.get("type") or item.get("model_type") or "",
+        "publish_text": corner_publish_text(card),
+        "tags": _tag_names(card.get("tag_list") or card.get("tags") or card.get("topics")),
         "timestamp": timestamp,
         "raw": item,
     }

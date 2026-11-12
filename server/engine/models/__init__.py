@@ -4,7 +4,7 @@ from server.engine.models.auto_task import AutoTask
 from server.engine.models.keyword_group import KeywordGroup
 from server.engine.models.login_session import LoginSession
 from server.engine.models.monitoring import MonitoringSnapshot, MonitoringTarget
-from server.engine.models.note import Note, NoteAsset, NoteComment, Tag, note_tags
+from server.engine.models.note import Note, NoteAsset, NoteComment, NoteSnapshot, Tag, note_tags
 from server.engine.models.notification import Notification
 from server.engine.models.platform_account import AccountCookieVersion, PlatformAccount
 from server.engine.models.publish import PublishAsset, PublishJob
@@ -27,6 +27,7 @@ __all__ = [
     "Note",
     "NoteAsset",
     "NoteComment",
+    "NoteSnapshot",
     "Notification",
     "PlatformAccount",
     "PublishAsset",

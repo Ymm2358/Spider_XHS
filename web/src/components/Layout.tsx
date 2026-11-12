@@ -10,6 +10,7 @@ const NAV: NavItem[] = [
   { to: "/accounts", label: "账号", hint: "登录与健康" },
   { to: "/collect", label: "采集", hint: "搜索与监控" },
   { to: "/library", label: "内容库", hint: "存下来的笔记" },
+  { to: "/insights", label: "分析", hint: "谁跑得快" },
   { to: "/drafts", label: "写稿", hint: "草稿与改写" },
   { to: "/publish", label: "发布", hint: "队列与记录" },
   { to: "/settings", label: "设置", hint: "模型与偏好" }
