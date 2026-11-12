@@ -5,7 +5,7 @@ import Empty from "../components/Empty";
 import Page from "../components/Page";
 import { api } from "../lib/api";
 import { formatCount, formatTime } from "../lib/format";
-import type { Insights, InsightStructure } from "../lib/types";
+import type { InsightNote, Insights, InsightStructure } from "../lib/types";
 
 const WINDOWS = [
   { days: 7, label: "近 7 天" },
@@ -39,6 +39,48 @@ function StructureRow({
   );
 }
 
+function Thumb({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!url || failed) {
+    return <div className="h-12 w-10 shrink-0 rounded bg-panel-2" />;
+  }
+  return (
+    <div className="h-12 w-10 shrink-0 overflow-hidden rounded bg-panel-2">
+      <img src={url} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+    </div>
+  );
+}
+
+function NoteRow({ note }: { note: InsightNote }) {
+  return (
+    <div className="flex items-start gap-3 px-4 py-2.5">
+      <Thumb url={note.cover_url} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[12px]">{note.title || "无标题"}</div>
+        <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-muted">
+          <span>{note.author || "未知作者"}</span>
+          {note.author_fans !== null && <span>{formatCount(note.author_fans)} 粉</span>}
+          <span>赞 {formatCount(note.liked)}</span>
+          <span>藏 {formatCount(note.collected)}</span>
+          <span>评 {formatCount(note.comment)}</span>
+          <span className="text-accent">{note.velocity}/h</span>
+          {note.keyword && <span>{note.keyword}</span>}
+        </div>
+      </div>
+      {note.url && (
+        <a
+          href={note.url}
+          target="_blank"
+          rel="noreferrer"
+          className="shrink-0 rounded border border-line px-2 py-0.5 text-[10px] text-muted hover:text-ink"
+        >
+          原文
+        </a>
+      )}
+    </div>
+  );
+}
+
 export default function Insights() {
   const [days, setDays] = useState(0);
   const [data, setData] = useState<Insights | null>(null);
@@ -62,7 +104,7 @@ export default function Insights() {
   }, [load]);
 
   const sample = data?.sample;
-  const thin = (sample?.ranked ?? 0) < 20;
+  const thin = (sample?.ranked ?? 0) < 200;
 
   return (
     <Page
@@ -101,9 +143,10 @@ export default function Insights() {
       ) : (
         <>
           <div className="rounded-xl border border-line bg-panel px-4 py-3 text-[11px] leading-6 text-muted">
-            样本 {sample?.notes} 条，其中 {sample?.dated} 条有发布时间，{sample?.ranked} 条够格参与排名（互动 ≥ 100 且发布 ≥ 3 小时）。
-            涨速 = 加权互动 ÷ 发布小时数，同一关键词内才有可比性；累计赞高的多半是老笔记，不代表跑得快。
-            {thin && <span className="ml-1 text-amber-300">当前样本偏少，结论只当参考。</span>}
+            样本 {sample?.notes} 条，{sample?.dated} 条有发布时间，{sample?.ranked} 条够格排名（互动 ≥ 100 且发布 ≥ 3 小时）；
+            其中 {sample?.fans_known} 条知道作者粉丝数（≤ {formatCount(data.novice_fans)} 算小号）。
+            涨速 = 加权互动 ÷ 发布小时数，同关键词内才有可比性；累计赞高的多半是老笔记，不代表跑得快。
+            {thin && <span className="ml-1 text-amber-300">样本还在攒，结论只当参考。</span>}
           </div>
 
           <section className="overflow-hidden rounded-xl border border-line bg-panel">
@@ -117,7 +160,7 @@ export default function Insights() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] text-[11px]">
+                <table className="w-full min-w-[760px] text-[11px]">
                   <thead>
                     <tr className="border-b border-line text-left text-muted">
                       <th className="px-4 py-2 font-normal">关键词</th>
@@ -128,6 +171,7 @@ export default function Insights() {
                       <th className="px-2 py-2 text-right font-normal">藏赞比</th>
                       <th className="px-2 py-2 text-right font-normal">评赞比</th>
                       <th className="px-2 py-2 text-right font-normal">图片数</th>
+                      <th className="px-2 py-2 text-right font-normal">小号爆款</th>
                       <th className="px-4 py-2 text-right font-normal">视频占比</th>
                     </tr>
                   </thead>
@@ -142,6 +186,15 @@ export default function Insights() {
                         <td className="px-2 py-2 text-right text-muted">{pct(row.median_collect_rate)}</td>
                         <td className="px-2 py-2 text-right text-muted">{pct(row.median_comment_rate)}</td>
                         <td className="px-2 py-2 text-right text-muted">{row.median_images}</td>
+                        <td className="px-2 py-2 text-right">
+                          {row.fans_known === 0 ? (
+                            <span className="text-muted">—</span>
+                          ) : (
+                            <span className={row.novice_hits > 0 ? "text-emerald-300" : "text-muted"}>
+                              {row.novice_hits}/{row.fans_known}
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-2 text-right text-muted">{pct(row.video_share)}</td>
                       </tr>
                     ))}
@@ -149,6 +202,9 @@ export default function Insights() {
                 </table>
               </div>
             )}
+            <p className="px-4 pb-3 text-[10px] leading-5 text-muted">
+              「小号爆款」= 知道粉丝数且 ≤ 1 万的笔记里，互动过 100 的条数 / 知道粉丝数的条数。粉丝数只覆盖了一部分作者，比例会偏低。
+            </p>
           </section>
 
           <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
@@ -188,7 +244,7 @@ export default function Insights() {
 
             <section className="overflow-hidden rounded-xl border border-line bg-panel">
               <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-                <h3 className="text-[13px] font-medium">涨得最快的稿件</h3>
+                <h3 className="text-[13px] font-medium">涨得最快</h3>
                 <Link to="/library" className="text-[11px] text-muted hover:text-ink">
                   去内容库 →
                 </Link>
@@ -196,38 +252,37 @@ export default function Insights() {
               {data.top_notes.length === 0 ? (
                 <div className="px-4 py-8 text-center text-[11px] text-muted">还没有够格的样本。</div>
               ) : (
-                <div className="divide-y divide-line">
+                <div className="max-h-[360px] divide-y divide-line overflow-auto">
                   {data.top_notes.map((note) => (
-                    <div key={note.id} className="flex items-start gap-3 px-4 py-2.5">
-                      <div className="h-12 w-10 shrink-0 overflow-hidden rounded bg-panel-2">
-                        {note.cover_url && <img src={note.cover_url} alt="" className="h-full w-full object-cover" />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[12px]">{note.title || "无标题"}</div>
-                        <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-muted">
-                          <span>{note.author || "未知作者"}</span>
-                          <span>赞 {formatCount(note.liked)}</span>
-                          <span>藏 {formatCount(note.collected)}</span>
-                          <span>评 {formatCount(note.comment)}</span>
-                          <span className="text-accent">{note.velocity}/h</span>
-                        </div>
-                      </div>
-                      {note.url && (
-                        <a
-                          href={note.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="shrink-0 rounded border border-line px-2 py-0.5 text-[10px] text-muted hover:text-ink"
-                        >
-                          原文
-                        </a>
-                      )}
-                    </div>
+                    <NoteRow key={note.id} note={note} />
                   ))}
                 </div>
               )}
             </section>
           </div>
+
+          <section className="overflow-hidden rounded-xl border border-line bg-panel">
+            <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+              <div>
+                <h3 className="text-[13px] font-medium">小号爆款</h3>
+                <p className="mt-1 text-[11px] text-muted">
+                  粉丝 ≤ 1 万却跑出高互动。这类才学得会——大号发什么都高，不构成方法。
+                </p>
+              </div>
+              <span className="text-[11px] text-muted">{data.novice_hits.length} 条</span>
+            </div>
+            {data.novice_hits.length === 0 ? (
+              <div className="px-4 py-8 text-center text-[11px] text-muted">
+                还没有覆盖到小号作者。粉丝数要靠 `xhsops enrich` 低频补。
+              </div>
+            ) : (
+              <div className="grid divide-y divide-line md:grid-cols-2 md:divide-y-0">
+                {data.novice_hits.map((note) => (
+                  <NoteRow key={note.id} note={note} />
+                ))}
+              </div>
+            )}
+          </section>
 
           <p className="text-[11px] text-muted">生成于 {formatTime(data.generated_at)}</p>
         </>

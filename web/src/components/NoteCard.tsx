@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { formatCount, formatRelative } from "../lib/format";
 import { noteMetrics, noteTitle } from "../lib/notes";
 import type { Note } from "../lib/types";
@@ -9,6 +11,8 @@ type Props = {
 
 export default function NoteCard({ note, onOpen }: Props) {
   const metrics = noteMetrics(note);
+  const [coverFailed, setCoverFailed] = useState(false);
+  const showCover = note.cover_url && !coverFailed;
 
   return (
     <button
@@ -17,15 +21,19 @@ export default function NoteCard({ note, onOpen }: Props) {
       className="group flex flex-col overflow-hidden rounded-xl border border-line bg-panel text-left transition-colors hover:border-accent/40"
     >
       <div className="relative aspect-[4/5] w-full overflow-hidden bg-panel-2">
-        {note.cover_url ? (
+        {showCover ? (
           <img
             src={note.cover_url}
             alt=""
             loading="lazy"
+            onError={() => setCoverFailed(true)}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
           />
         ) : (
-          <div className="flex h-full items-center justify-center text-[11px] text-muted">无封面</div>
+          <div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center text-[10px] text-muted">
+            <span>{note.note_type === "video" ? "视频" : "无封面"}</span>
+            {note.image_count > 0 && <span>{note.image_count} 张图</span>}
+          </div>
         )}
         {metrics.url && (
           <span className="absolute right-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white/85">

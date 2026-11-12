@@ -22,6 +22,7 @@ router = APIRouter(prefix="/local", tags=["local"])
 
 MIN_ENGAGEMENT = 100
 MIN_AGE_HOURS = 3
+NOVICE_FANS = 10_000
 
 
 def _median(values: list[float]) -> float:
@@ -150,6 +151,12 @@ def get_insights(
         summary = _group_summary(group)
         summary["keyword"] = name
         summary["top_notes"] = sorted(group, key=lambda row: row["velocity"], reverse=True)[:3]
+        summary["fans_known"] = sum(1 for row in group if row["author_fans"] is not None)
+        summary["novice_hits"] = sum(
+            1
+            for row in group
+            if row["author_fans"] is not None and row["author_fans"] <= NOVICE_FANS and row["engagement"] >= MIN_ENGAGEMENT
+        )
         keywords.append(summary)
     keywords.sort(key=lambda item: (item["median_velocity"], item["median_engagement"]), reverse=True)
 
@@ -159,17 +166,26 @@ def get_insights(
     top_rows = dated[:top_count]
     rest_rows = dated[top_count:]
 
+    novice_hits = [
+        row
+        for row in dated
+        if row["author_fans"] is not None and row["author_fans"] <= NOVICE_FANS
+    ][:12]
+
     return {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "window_days": days,
+        "novice_fans": NOVICE_FANS,
         "sample": {
             "notes": len(rows),
             "dated": len([row for row in rows if row["age_hours"] is not None]),
             "ranked": len(dated),
             "keywords": len(keywords),
+            "fans_known": len([row for row in rows if row["author_fans"] is not None]),
         },
         "overall": _group_summary(rows),
         "keywords": keywords,
         "structure": {"top": _structure(top_rows), "rest": _structure(rest_rows)},
         "top_notes": dated[:12],
+        "novice_hits": novice_hits,
     }

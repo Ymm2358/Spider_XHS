@@ -128,7 +128,8 @@ def apply_projection(note, normalized: dict[str, Any], *, keyword: str = "", now
     note.url = str(normalized.get("note_url") or "")
     note.cover_url = str(normalized.get("cover_url") or "")
     image_urls = [url for url in (normalized.get("image_urls") or []) if url]
-    note.image_count = len(image_urls)
+    declared_images = normalized.get("image_count")
+    note.image_count = int(declared_images) if isinstance(declared_images, (int, float)) else len(image_urls)
 
     publish_text = str(normalized.get("publish_text") or "")
     note.publish_text = publish_text

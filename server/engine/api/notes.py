@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 from pathlib import Path
 from typing import Any, Literal, Optional
 from uuid import uuid4
@@ -298,10 +299,30 @@ def get_notes(
     elif has_comments is False:
         statement = statement.where(Note.id.not_in(select(NoteComment.note_id)))
     notes = db.scalars(statement.order_by(Note.created_at.desc())).all()
-    items = [_serialize_note_with_tags(db, note) for note in notes]
     if sort != "latest":
-        items.sort(key=lambda item: item.get(sort) or 0, reverse=True)
-    return paginated(items, page, page_size)
+        now = time.time()
+
+        def sort_key(note: Note) -> float:
+            eng = engagement(note.liked, note.collected, note.comment, note.share)
+            if sort == "engagement":
+                return eng
+            if sort == "velocity":
+                return velocity(eng, age_hours(note.publish_ts, now))
+            if sort == "collect_rate":
+                return rate(note.collected, note.liked)
+            return rate(note.comment, note.liked)
+
+        notes = sorted(notes, key=sort_key, reverse=True)
+
+    total = len(notes)
+    start = (page - 1) * page_size
+    page_notes = notes[start : start + page_size]
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [_serialize_note_with_tags(db, note) for note in page_notes],
+    }
 
 
 @router.post("/batch-create-drafts")

@@ -133,6 +133,8 @@ export type InsightNote = {
 export type InsightKeyword = InsightGroup & {
   keyword: string;
   top_notes: InsightNote[];
+  fans_known: number;
+  novice_hits: number;
 };
 
 export type InsightStructure = {
@@ -148,11 +150,13 @@ export type InsightStructure = {
 export type Insights = {
   generated_at: string;
   window_days: number;
-  sample: { notes: number; dated: number; ranked: number; keywords: number };
+  novice_fans: number;
+  sample: { notes: number; dated: number; ranked: number; keywords: number; fans_known: number };
   overall: InsightGroup;
   keywords: InsightKeyword[];
   structure: { top: InsightStructure; rest: InsightStructure };
   top_notes: InsightNote[];
+  novice_hits: InsightNote[];
 };
 
 export type TaskStatus = "pending" | "running" | "completed" | "failed" | "cancelled" | "exhausted";
